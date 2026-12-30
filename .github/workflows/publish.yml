@@ -1,0 +1,43 @@
+name: Publish
+
+# Runs only by hand. Nothing here runs on a push or a tag. Check the version and the changelog first.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type the version you are publishing (it must match the package version)
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: nuget
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Lint
+        run: dotnet format --verify-no-changes
+      - run: dotnet test
+      - run: dotnet pack Shrinkee/Shrinkee.csproj -c Release -o out
+      - name: The version matches
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: test -f "out/Shrinkee.$CONFIRM.nupkg"
+      # Trusted publishing: add this repository and workflow as a trusted publishing policy on nuget.org.
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "out/Shrinkee.$CONFIRM.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
